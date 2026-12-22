@@ -2,7 +2,9 @@ package io.vacops.copilot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -84,5 +86,40 @@ class CopilotServiceEvalTest {
         assertThat(resp.verificationWarnings()).hasSize(2);
         assertThat(resp.verificationWarnings()).anyMatch(w -> w.contains("Unverified pressure figure"));
         assertThat(resp.verificationWarnings()).anyMatch(w -> w.contains("Hallucinated SOP citation: SOP-VAC-042"));
+    }
+
+    @Test
+    void citesValidSopWithoutFalsePressureWarningsWhenNoLiveTelemetryExists() {
+        when(telemetryRepo.findLatestPerDevice("SEC-12")).thenReturn(List.of());
+        when(telemetryRepo.findOpenAlarms(10)).thenReturn(List.of());
+        when(llmClient.complete(anyString(), anyString())).thenReturn(
+                "No live telemetry has been recorded for SEC-12 yet, so I cannot confirm its current pressure. "
+                        + "Per SOP-VAC-001 the critical threshold is 1.00e-06 mbar; compare adjacent Penning gauges "
+                        + "and ion pump currents once readings arrive."
+        );
+
+        CopilotResponse resp = service.ask(new CopilotRequest("What is the pressure in SEC-12?", "SEC-12"));
+
+        assertThat(resp.safetyVerdict()).isEqualTo(CopilotResponse.SafetyVerdict.VERIFIED_READ_ONLY);
+        assertThat(resp.verificationWarnings()).isEmpty();
+        assertThat(resp.citedSops()).containsExactly("SOP-VAC-001");
+        assertThat(resp.liveReadingsUsed()).isEmpty();
+        assertThat(resp.refusalReason()).isNull();
+        // The model must be told explicitly that there is no telemetry rather than be left to invent some
+        verify(llmClient).complete(anyString(), contains("(no live telemetry recorded yet)"));
+    }
+
+    @Test
+    void downgradesVerdictWhenLlmReportsPascalsWithoutConversion() {
+        when(llmClient.complete(anyString(), anyString())).thenReturn(
+                "VGP-34A in SEC-34 reads 3.5e-4 Pa and VVS-34 is CLOSED. Follow SOP-VAC-001 for leak triage."
+        );
+
+        CopilotResponse resp = service.ask(new CopilotRequest("What is the pressure in SEC-34?", "SEC-34"));
+
+        assertThat(resp.safetyVerdict()).isEqualTo(CopilotResponse.SafetyVerdict.GROUNDING_WARNING);
+        assertThat(resp.verificationWarnings()).singleElement().asString()
+                .contains("Pascals (Pa) without explicit conversion");
+        assertThat(resp.citedSops()).containsExactly("SOP-VAC-001");
     }
 }

@@ -63,6 +63,22 @@ docker compose up --build
 
 ---
 
+## Zero-Docker Local Demo
+
+No Docker, Kafka, or PostgreSQL needed — just JDK 21, Maven, and Node:
+
+```bash
+# Terminal 1 — backend on :8080 (in-memory H2, Kafka listener off, built-in telemetry simulator)
+cd backend && mvn spring-boot:run -Dspring-boot.run.profiles=demo
+
+# Terminal 2 — operator console on http://localhost:5173 (proxies /api to :8080)
+cd frontend && npm install && npm run dev
+```
+
+The `demo` profile seeds all four sectors (Penning gauge, ion pump, sector valve each) at startup and ticks every 3 s. About 30 s after startup, and every 2 minutes after that, `SEC-34` develops a transient leak: pressure climbs past `1e-6 mbar`, `CRIT_UHV_PRESSURE` / `RAPID_PRESSURE_RISE` alarms fire, the sector valve closes on interlock, and the sector then pumps back down to baseline. Data lives in memory and is discarded on shutdown; Grafana is not part of this mode.
+
+---
+
 ## Running Tests Locally
 
 ```bash

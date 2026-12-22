@@ -1,8 +1,12 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { sortAlarmsBySeverity } from "./chart";
+import { PressureChart } from "./components/PressureChart";
 import { classifyPressure, formatMbar } from "./pressure";
 import type { AlarmEvent, CopilotResponse, TelemetrySample } from "./types";
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? "";
+
+const DEFAULT_CHART_SECTOR = "SEC-34";
 
 const QUICK_PROMPTS = [
   "Summarize current vacuum status and applicable SOPs.",
@@ -26,7 +30,10 @@ function LogPressureBar({ pressureMbar }: { pressureMbar: number }) {
 export function App() {
   const [samples, setSamples] = useState<TelemetrySample[]>([]);
   const [alarms, setAlarms] = useState<AlarmEvent[]>([]);
+  const [trend, setTrend] = useState<TelemetrySample[]>([]);
   const [sector, setSector] = useState<string>("");
+  const chartSector = sector || DEFAULT_CHART_SECTOR;
+  const sortedAlarms = useMemo(() => sortAlarmsBySeverity(alarms), [alarms]);
   const [question, setQuestion] = useState<string>(QUICK_PROMPTS[0]);
   const [copilot, setCopilot] = useState<CopilotResponse | null>(null);
   const [asking, setAsking] = useState(false);
@@ -34,18 +41,21 @@ export function App() {
   async function refresh() {
     try {
       const qs = sector ? `?sector=${encodeURIComponent(sector)}` : "";
-      const [sRes, aRes] = await Promise.all([
+      const [sRes, aRes, tRes] = await Promise.all([
         fetch(`${API_BASE}/api/sectors/summary${qs}`),
-        fetch(`${API_BASE}/api/alarms`)
+        fetch(`${API_BASE}/api/alarms`),
+        fetch(`${API_BASE}/api/telemetry?sector=${encodeURIComponent(chartSector)}&limit=60`)
       ]);
       if (sRes.ok) setSamples(await sRes.json());
       if (aRes.ok) setAlarms(await aRes.json());
+      if (tRes.ok) setTrend(await tRes.json());
     } catch {
       // Keep last known snapshot when backend is restarting
     }
   }
 
   useEffect(() => {
+    setTrend([]); // don't show the previous sector's trend under the new sector's label
     refresh();
     const id = window.setInterval(refresh, 4000);
     return () => window.clearInterval(id);
@@ -127,6 +137,7 @@ export function App() {
 
         <section style={{ background: "#121a30", border: "1px solid #25345c", borderRadius: 14, padding: 16, marginBottom: 18 }}>
           <h2 style={{ marginTop: 0, fontSize: 16 }}>Live Sector Telemetry (mbar, log10 bar)</h2>
+          <PressureChart samples={trend} sector={chartSector} />
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>
             <thead>
               <tr style={{ color: "#93a4cc", textAlign: "left" }}>
@@ -165,7 +176,7 @@ export function App() {
 
         <section style={{ background: "#121a30", border: "1px solid #25345c", borderRadius: 14, padding: 16, marginBottom: 18 }}>
           <h2 style={{ marginTop: 0, fontSize: 16 }}>Open Alarms ({alarms.length})</h2>
-          {alarms.length === 0 ? <p style={{ color: "#93a4cc", margin: 0 }}>No active alarms.</p> : alarms.map((a) => (
+          {alarms.length === 0 ? <p style={{ color: "#93a4cc", margin: 0 }}>No active alarms.</p> : sortedAlarms.map((a) => (
             <div key={a.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, border: "1px solid rgba(239,68,68,0.45)", background: "rgba(239,68,68,0.1)", padding: "10px 12px", borderRadius: 10, marginBottom: 8 }}>
               <div>
                 <strong>[{a.severity}] {a.ruleCode}</strong> · {a.sector} / <code>{a.deviceId}</code>
