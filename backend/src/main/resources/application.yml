@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: vac-ops-copilot
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/vacops}
+    username: ${SPRING_DATASOURCE_USERNAME:vacops}
+    password: ${SPRING_DATASOURCE_PASSWORD:vacops_dev_password}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  flyway:
+    enabled: true
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    consumer:
+      group-id: vac-ops-backend
+      auto-offset-reset: latest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+vacops:
+  kafka:
+    enabled: ${VACOPS_KAFKA_ENABLED:true}
+    topic: ${VACOPS_KAFKA_TOPIC:vacuum.telemetry}
+  sops-dir: ${VACOPS_SOPS_DIR:../docs/sops}
+  llm:
+    api-url: ${LLM_API_URL:}
+    api-key: ${LLM_API_KEY:}
+    model: ${LLM_MODEL:gpt-4o-mini}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics

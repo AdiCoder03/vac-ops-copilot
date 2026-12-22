@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Vacuum Operations
+    orgId: 1
+    folder: Vacuum Controls
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /etc/grafana/dashboards
