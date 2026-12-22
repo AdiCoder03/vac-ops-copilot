@@ -110,6 +110,24 @@ class CopilotServiceEvalTest {
     }
 
     @Test
+    void downgradesVerdictWhenLlmFabricatesPressureReadingWithNoLiveTelemetry() {
+        when(telemetryRepo.findLatestPerDevice("SEC-12")).thenReturn(List.of());
+        when(telemetryRepo.findOpenAlarms(10)).thenReturn(List.of());
+        when(llmClient.complete(anyString(), anyString())).thenReturn(
+                "VGP-12A in SEC-12 currently reads 4.2e-7 mbar, comfortably below the critical threshold in SOP-VAC-001."
+        );
+
+        CopilotResponse resp = service.ask(new CopilotRequest("What is the pressure in SEC-12?", "SEC-12"));
+
+        assertThat(resp.safetyVerdict()).isEqualTo(CopilotResponse.SafetyVerdict.GROUNDING_WARNING);
+        assertThat(resp.verificationWarnings()).singleElement().asString()
+                .contains("Unverified pressure figure 4.20e-07 mbar")
+                .contains("no live telemetry readings are available");
+        assertThat(resp.citedSops()).containsExactly("SOP-VAC-001");
+        assertThat(resp.liveReadingsUsed()).isEmpty();
+    }
+
+    @Test
     void downgradesVerdictWhenLlmReportsPascalsWithoutConversion() {
         when(llmClient.complete(anyString(), anyString())).thenReturn(
                 "VGP-34A in SEC-34 reads 3.5e-4 Pa and VVS-34 is CLOSED. Follow SOP-VAC-001 for leak triage."

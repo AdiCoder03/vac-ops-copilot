@@ -43,6 +43,7 @@ flowchart LR
      - Fabricated SOP document IDs not present in the retrieved corpus,
      - Unit confusion (`Pa` vs `mbar` misconversion),
      - Imperative actuation language suggesting direct remote control execution.
+   - **4-layer verification coverage, including an empty-telemetry guard:** the pressure scan always runs. When the database holds no readings for the sector, only known SOP threshold constants (e.g. `1.0e-6 mbar`) are accepted; any other figure is flagged as an unverifiable measurement rather than passing unchecked.
 4. **Deterministic Testing & CI/CD:** Full JUnit 5 unit + mocked-LLM evaluation suite (`CopilotServiceEvalTest`, `OutputVerifierTest`, `SafetyBoundaryTest`, `AlarmEvaluatorTest`), React TypeScript build/test, Python simulator tests, and GitHub Actions CI.
 
 ---
@@ -77,6 +78,8 @@ cd frontend && npm install && npm run dev
 
 The `demo` profile seeds all four sectors (Penning gauge, ion pump, sector valve each) at startup and ticks every 3 s. About 30 s after startup, and every 2 minutes after that, `SEC-34` develops a transient leak: pressure climbs past `1e-6 mbar`, `CRIT_UHV_PRESSURE` / `RAPID_PRESSURE_RISE` alarms fire, the sector valve closes on interlock, and the sector then pumps back down to baseline. Data lives in memory and is discarded on shutdown; Grafana is not part of this mode.
 
+For a step-by-step tour with `curl` commands (telemetry, alarms, a grounded copilot query, an actuation refusal, and the verifier's failure-mode checks), see [`docs/DEMO_WALKTHROUGH.md`](docs/DEMO_WALKTHROUGH.md).
+
 ---
 
 ## Running Tests Locally
@@ -95,6 +98,7 @@ cd frontend && npm ci && npm run build && npm test
 ## Project Structure
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Control-system boundary design, Kafka partitioning, and LLM evaluation strategy
+- [`docs/DEMO_WALKTHROUGH.md`](docs/DEMO_WALKTHROUGH.md) — Zero-Docker demo tour with `curl` commands and the `OutputVerifier` failure-mode checks
 - [`docs/sops/`](docs/sops/) — Vacuum Standard Operating Procedures indexed by the copilot
 - [`simulator/`](simulator/) — Deterministic & real-time vacuum sector telemetry generator
 - [`backend/`](backend/) — Java 21 / Spring Boot 3 hexagonal services, Kafka consumer, TimescaleDB schema, and LLM verification suite

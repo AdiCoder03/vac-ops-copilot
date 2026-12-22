@@ -56,4 +56,21 @@ class OutputVerifierTest {
         assertThat(res.hasWarnings()).isTrue();
         assertThat(res.warnings()).anyMatch(w -> w.contains("Safety policy violation"));
     }
+
+    @Test
+    void allowsKnownSopThresholdWhenNoLiveTelemetryExists() {
+        String output = "No live telemetry is available for SEC-12. Per SOP-VAC-001 the critical threshold is 1.00e-06 mbar.";
+        OutputVerifier.VerificationResult res = verifier.verify(output, validSops, List.of());
+        assertThat(res.warnings()).isEmpty();
+        assertThat(res.citedSops()).containsExactly("SOP-VAC-001");
+    }
+
+    @Test
+    void catchesFabricatedGaugeReadingWhenNoLiveTelemetryExists() {
+        String fabricated = "VGP-12A in SEC-12 currently reads 4.20e-07 mbar, which is nominal per SOP-VAC-001.";
+        OutputVerifier.VerificationResult res = verifier.verify(fabricated, validSops, List.of());
+        assertThat(res.warnings()).singleElement().asString()
+                .contains("Unverified pressure figure 4.20e-07 mbar")
+                .contains("no live telemetry readings are available");
+    }
 }

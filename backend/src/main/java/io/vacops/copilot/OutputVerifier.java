@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
  * Deterministic post-generation verifier that critically evaluates LLM outputs for
  * four safety-critical failure modes in vacuum controls:
  *   1. Fabricated SOP citations not in the retrieved corpus.
- *   2. Numeric pressure drift / order-of-magnitude hallucination vs live DB readings.
+ *   2. Numeric pressure drift / order-of-magnitude hallucination vs live DB readings
+ *      (including figures fabricated when the DB holds no telemetry at all).
  *   3. Unit confusion (reporting Pa instead of mbar without explicit conversion).
  *   4. Unsafe actuation advice (telling an operator to bypass an interlock or force a valve).
  */
@@ -60,21 +61,28 @@ public class OutputVerifier {
             }
         }
 
-        // 2. Verify every scientific-notation pressure claim matches either a live reading or a known SOP threshold
-        if (!liveReadings.isEmpty()) {
-            Matcher numMatcher = SCIENTIFIC_MBAR_PATTERN.matcher(llmOutput);
-            while (numMatcher.find()) {
-                String raw = numMatcher.group(1).replaceAll("\\s+", "");
-                try {
-                    double claimed = Double.parseDouble(raw);
-                    if (!matchesAny(claimed, liveReadings) && !matchesAnyThreshold(claimed)) {
-                        warnings.add(String.format(Locale.US,
-                                "Unverified pressure figure %.2e mbar does not match live telemetry or SOP thresholds (check for order-of-magnitude drift).",
-                                claimed));
-                    }
-                } catch (NumberFormatException ignored) {
-                    warnings.add("Malformed numeric pressure token: " + raw);
+        // 2. Verify every scientific-notation pressure claim. This scan ALWAYS runs: with live telemetry a figure
+        //    must match a live reading or a known SOP threshold; with no telemetry at all, only SOP threshold
+        //    constants are acceptable, since any other figure cannot be a real measurement.
+        Matcher numMatcher = SCIENTIFIC_MBAR_PATTERN.matcher(llmOutput);
+        while (numMatcher.find()) {
+            String raw = numMatcher.group(1).replaceAll("\\s+", "");
+            try {
+                double claimed = Double.parseDouble(raw);
+                if (matchesAnyThreshold(claimed) || matchesAny(claimed, liveReadings)) {
+                    continue;
                 }
+                if (liveReadings.isEmpty()) {
+                    warnings.add(String.format(Locale.US,
+                            "Unverified pressure figure %.2e mbar: no live telemetry readings are available to verify this measurement.",
+                            claimed));
+                } else {
+                    warnings.add(String.format(Locale.US,
+                            "Unverified pressure figure %.2e mbar does not match live telemetry or SOP thresholds (check for order-of-magnitude drift).",
+                            claimed));
+                }
+            } catch (NumberFormatException ignored) {
+                warnings.add("Malformed numeric pressure token: " + raw);
             }
         }
 
